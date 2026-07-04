@@ -1,0 +1,7 @@
+/target
+wasabi_config.toml
+vasabi_config.toml
+.direnv
+.vscode
+.envrc
+shell.nix

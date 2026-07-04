@@ -1,0 +1,161 @@
+name: Build
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        target:
+          - name: x86_64-unknown-linux-gnu
+            arch: x86_64
+          - name: aarch64-unknown-linux-gnu
+            arch: aarch64
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v3
+
+      - name: Install Rust toolchain
+        uses: actions-rs/toolchain@v1
+        with:
+          toolchain: nightly-2025-08-15
+          target: ${{ matrix.target.name }}
+          override: true
+          profile: minimal
+
+      - uses: actions-rs/cargo@v1
+        with:
+          use-cross: true
+          command: build
+          args: --release --target=${{ matrix.target.name }}
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: "vasabi-linux-${{ matrix.target.arch }}"
+          path: "target/${{ matrix.target.name }}/release/vasabi"
+
+  build-macos:
+    runs-on: macos-latest
+    strategy:
+      matrix:
+        target:
+          - name: x86_64-apple-darwin
+            arch: x86_64
+          - name: aarch64-apple-darwin
+            arch: aarch64
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v3
+
+      - name: Install target
+        uses: actions-rs/toolchain@v1
+        with:
+          toolchain: nightly-2025-08-15
+          target: ${{ matrix.target.name }}
+          override: true
+          profile: minimal
+
+      - name: Build binary
+        uses: actions-rs/cargo@v1
+        with:
+          command: build
+          args: --release --target ${{ matrix.target.name }}
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: vasabi-macos-${{ matrix.target.arch }}
+          path: "target/${{ matrix.target.name }}/release/vasabi"
+
+  build-windows:
+    runs-on: windows-latest
+    strategy:
+      matrix:
+        target:
+          - name: x86_64-pc-windows-msvc
+            arch: x86_64
+          - name: aarch64-pc-windows-msvc
+            arch: aarch64
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v3
+
+      - name: Setup ninja
+        uses: seanmiddleditch/gha-setup-ninja@master
+
+      - name: Install Rust toolchain
+        uses: actions-rs/toolchain@v1
+        with:
+          toolchain: nightly-2025-08-15
+          target: ${{ matrix.target.name }}
+          override: true
+          profile: minimal
+
+      - name: Build binary
+        uses: actions-rs/cargo@v1
+        with:
+          command: build
+          args: --release --target ${{ matrix.target.name }}
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: "vasabi-windows-${{ matrix.target.arch }}"
+          path: "target/${{ matrix.target.name }}/release/vasabi.exe"
+
+  create-release:
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/')
+    needs:
+      - build-linux
+      - build-macos
+      - build-windows
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v3
+
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: ./artifacts
+
+      - name: Move files
+        run: |
+          mkdir out
+          for dir in ./artifacts/*; do
+            for file in $dir/*; do
+              mv $dir/* ./out/${dir##*/}${file##*/vasabi}
+            done
+          done
+
+      - name: Create release
+        uses: softprops/action-gh-release@v1
+        with:
+          body: |
+            # Vasabi 1.0 — Public Release
+
+            A modern and fast real-time MIDI player written in Rust.
+            Fork of [Wasabi](https://github.com/BlackMIDIDevs/wasabi) by BlackMIDIDevs.
+
+            ## Features
+            - Extremely fast and optimized rendering using Vulkan
+            - Easy to use and configurable
+            - Integrated MIDI synthesizer (XSynth), alongside with KDMAPI and MIDI device support
+            - Partial support for Zenith color palettes
+
+            ## Installation
+            Download the binary for your platform and run it. Your system must support Vulkan.
+
+            Before playing MIDI files, add soundfonts via `Menu -> Settings -> SoundFonts`.
+          draft: false
+          files: ./out/*
